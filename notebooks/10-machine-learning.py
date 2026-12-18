@@ -391,13 +391,14 @@ def _(mo):
 @app.cell
 def _():
     from sklearn.dummy import DummyClassifier
-    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import accuracy_score
     from sklearn.model_selection import cross_val_score
 
     return (
         DummyClassifier,
+        HistGradientBoostingClassifier,
         LogisticRegression,
         RandomForestClassifier,
         accuracy_score,
@@ -482,6 +483,26 @@ def _(mo):
     2. Do the same for `log_orders` alone. In a markdown cell under it, explain which of the two features tells the model more about whether a customer comes back, and the number that shows it.
 
     **Going further.** Change `days=90` in `customer_table` to `days=30` and run the notebook again. How do the baseline and the model change? In a markdown cell, explain why.
+    """)
+    return
+
+
+@app.cell
+def _(LogisticRegression, validation_accuracy):
+    validation_accuracy(LogisticRegression(), ["days_since_last"])
+    return
+
+
+@app.cell
+def _(LogisticRegression, validation_accuracy):
+    validation_accuracy(LogisticRegression(), ["log_orders"])
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **A · 2.** `days_since_last` alone gives a validation accuracy of 0.634; `log_orders` alone gives 0.685. `log_orders`, how many orders the customer has placed, tells the model more on its own. Together, as `first_features`, they reach about 0.70, so each one also carries something the other does not.
     """)
     return
 
@@ -670,6 +691,37 @@ def _(mo):
     return
 
 
+@app.cell
+def _(HistGradientBoostingClassifier, more_features, validation_accuracy):
+    validation_accuracy(HistGradientBoostingClassifier(random_state=0), more_features)
+    return
+
+
+@app.cell
+def _(HistGradientBoostingClassifier, accuracy_score, more_features, training_features):
+    gb_model = HistGradientBoostingClassifier(random_state=0).fit(
+        training_features.select(more_features), training_features["bought_again"]
+    )
+    round(
+        float(
+            accuracy_score(
+                training_features["bought_again"],
+                gb_model.predict(training_features.select(more_features)),
+            )
+        ),
+        3,
+    )
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **B · 3.** `HistGradientBoostingClassifier` on `more_features` gets a validation accuracy of 0.659 and a training accuracy of 0.831, so it also overfits, though less than the plain random forest (1.0 training against 0.64 validation). Neither flexible model beats the logistic regression's 0.695 on `first_features`, so it does not change the choice. I would give marketing the logistic regression on `days_since_last` and `log_orders`: it has the best validation accuracy of the three, it does not overfit, and its coefficients are easy to explain to someone who is not a modeler.
+    """)
+    return
+
+
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
@@ -815,6 +867,16 @@ def _(mo):
     2. In a markdown cell, name the baseline you would compare it with, and explain how you would test it before showing a prediction to a user.
 
     **Going further.** Add the model to your product: go through sections 4 to 7 on your own table, and show each prediction with its result on the test rows.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **C · 1.** My final project, VisaQueue, could predict a number: how many pending I-485 applications are ahead of an applicant in a future USCIS visa-bulletin inventory snapshot. Each row would be one historical combination of a snapshot date, a country of chargeability, an EB preference category (EB-2 or EB-3), and a priority-date month, because each of those combinations has a known pending count once USCIS has published that snapshot. The features would be the country of chargeability, the category, the priority-date month, past pending counts for that combination, the change in the inventory from the previous snapshot, and the time elapsed between snapshots. The answer, the pending count at the next snapshot, is known for every past snapshot, so this kind of model has rows to learn from.
+
+    **C · 2.** The baseline I would compare it with is "the pending count stays the same as the last snapshot," the simplest guess a model has to beat, the way `DummyClassifier` is the baseline here. I would test it the way section 7 does: train on inventory snapshots up through some cutoff date, and validate on later snapshots the model has not seen, so the test measures how well it predicts a future snapshot rather than one it memorized. Only after that validation would I show a prediction to a user, and I would hold out the most recent quarter of snapshots, untouched, for one final test, the same role the test customers play here.
     """)
     return
 

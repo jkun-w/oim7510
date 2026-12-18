@@ -204,6 +204,16 @@ def _(count_next_letters, make_town_name, random, town_names):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    **A · 2.** With `LETTERS_LOOKED_AT` back to `1`: at `TEMPERATURE = 0.3` the names are short and stick to common letter pairs (`m`, `wan`, `bon`, `burton`), because low temperature makes the model pick its most common next letter even more often. At `TEMPERATURE = 2.0` the names run long and use rare letter combinations (`gashfinachestin`, `nblepexfonen`), because high temperature gives rare letters almost as much of a chance as common ones, so the model rarely picks `$` (the end-of-name letter) and keeps going.
+
+    **A · 3.** With `LETTERS_LOOKED_AT = 3`, the model made `whatham`, which is not a real town but sounds like one, close to the real towns *Waltham* and *Wareham*. To tell it is not real, a person would need to know the actual list of the 351 Massachusetts town names, since the letter patterns alone (a plausible start, a common `-ham` ending) do not say whether a name was ever given to a real place.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     **More letters.** With more letters the names look better, and the model also starts copying names it has seen. The next cell measures both for 1 to 5 letters, over 200 names each. *Possible contexts* is how many different groups of letters could come before the next one; *seen* is how many of them appear in the 351 names.
     """)
     return
@@ -297,6 +307,16 @@ def _(mo):
     A real LLM is this program at a much larger size: pieces of words in place of letters, billions of numbers in place of 4,192, and much of the text people have published in place of 351 names. Training it this way gives a model that continues documents. A second stage of training, on conversations that people wrote and rated, makes it answer questions the way ChatGPT does.
 
     **Going further.** Read Karpathy's post, then ask your agent to explain the `gpt` function line by line.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **B · 2.** The made-up names repeat letter patterns common to real town names that nobody told the model about directly: endings such as `-ham`, `-ton` and `-bury`, and names that start with a consonant blend such as `br-` or `wh-`. The model only ever saw which letter follows which in the 351 real names, and from that alone it picked up the sound of a New England town name.
+
+    **B · 3.** Changing `temperature` from `0.5` to `1.0` (with `num_steps` still `1000`) made the names longer and less town-like: `deatham` and `boley` still sound plausible, but `easthbrkfilesher` and `hesngu amah` do not, because a higher temperature lets the model pick rarer, less likely next letters almost as often as common ones. Then lowering `num_steps` from `1000` to `200` made the names worse again, in a different way: with less training the model has seen each context fewer times, so its names such as `eaxtertelgld` and `awabdeartor` stop looking like towns at all and read as closer to random letters.
     """)
     return
 
@@ -642,7 +662,7 @@ def _(mo):
 
 @app.cell
 def _(MODEL, PRIORITIES, client, text_of, towns_by_priority):
-    PRIORITY_SENTENCE = "We just want the smallest property tax bill we can find."
+    PRIORITY_SENTENCE = "We want to live where our neighbors earn the most, money is no object."
 
     def choose_priority(sentence):
         model_reply = client.messages.create(
@@ -665,7 +685,7 @@ def _(MODEL, PRIORITIES, client, text_of, towns_by_priority):
         if _label
         else "No label matched. Ask the buyer again.",
     )
-    return
+    return (choose_priority,)
 
 
 @app.cell(hide_code=True)
@@ -736,6 +756,92 @@ def _(mo):
     return
 
 
+@app.cell
+def _(ask_for_values):
+    my_sentence = "A retired couple want a single-family home near Worcester, budget about 450,000 dollars."
+    ask_for_values(my_sentence)[0]
+    return (my_sentence,)
+
+
+@app.cell
+def _(ask_for_values, check_values):
+    vague_sentence = "We would like a nice, affordable house somewhere quiet."
+    vague_values = ask_for_values(vague_sentence)[0]
+    vague_values, check_values(vague_values)
+    return
+
+
+@app.cell
+def _(MODEL, check_values, client, county_names, json, my_sentence, text_of):
+    # Same instructions as INSTRUCTIONS, but the JSON key is "town" instead of "county".
+    town_instructions = (
+        "Read what a home buyer wrote. Reply with JSON only, with two keys: "
+        '"price", the price of the house in dollars as a number, and '
+        '"town", one of these Massachusetts counties: ' + ", ".join(county_names) + "."
+    )
+    _reply = client.messages.create(
+        model=MODEL,
+        max_tokens=300,
+        thinking={"type": "disabled"},
+        system=town_instructions,
+        messages=[{"role": "user", "content": my_sentence}],
+    )
+    _text = text_of(_reply).strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+    town_values = json.loads(_text)
+    town_values, check_values(town_values)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **C · 1.** For `my_sentence` ("a single-family home near Worcester, budget about 450,000 dollars"), the model answered `{'price': 450000, 'county': 'Worcester'}`. That is the county I meant.
+
+    **C · 2.** For a sentence with no county and no town ("We would like a nice, affordable house somewhere quiet."), the model still answered with a county, `'Worcester'`, that is not in the sentence at all, and a price of `0` for the missing price. `check_values` caught the price, because `0` is outside 50,000 to 20,000,000, but it did not catch the made-up county, because `'Worcester'` is a real county in the list; the check only knows the value is *possible*, not that it was actually in the sentence. The product should ask the buyer to name a county or town when the sentence gives none, instead of showing results for a guess.
+
+    **C · 3.** Asking for a `"town"` key instead of `"county"` made the model answer `{'price': 450000, 'town': 'Worcester'}`. `check_values` still reads `values.get("county")`, which is now missing, so it reported `not a county in the database: None`. The check caught the mismatch, but only because the code's key name and the instructions' key name must agree; that agreement is easy to break by changing one word.
+    """)
+    return
+
+
+@app.cell
+def _(PRIORITIES, choose_priority):
+    train_sentence = "We need a town with a commuter rail stop close to the station."
+    _label = choose_priority(train_sentence)
+    _label, list(PRIORITIES)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **C · 4.** I changed `PRIORITY_SENTENCE` to "We want to live where our neighbors earn the most, money is no object." and predicted `highest income` before running it; the model agreed. For a sentence about trains, which fits none of the three labels, the model still had to pick one of `lowest tax`, `cheapest homes`, `highest income` because the instructions force exactly one of them, and it answered `cheapest homes`, which has nothing to do with trains. To let it say that nothing fits, I would add a fourth label such as `"not sure"` to `PRIORITIES` with no column of its own, and treat that label (or anything not in the three real ones) the same way `None` is already treated: ask the buyer again instead of sorting by a guess.
+    """)
+    return
+
+
+@app.cell
+def _(MODEL, client, norfolk_facts, numbers_not_given, text_of):
+    _reply = client.messages.create(
+        model=MODEL,
+        max_tokens=200,
+        thinking={"type": "disabled"},
+        system="Explain these facts to a home buyer in two sentences.",  # "and compute no new ones" removed
+        messages=[{"role": "user", "content": norfolk_facts}],
+    )
+    _explanation = text_of(_reply)
+    _explanation, numbers_not_given(_explanation, norfolk_facts)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **C · 5.** With *and compute no new ones* removed, the model wrote a sentence that subtracted the two tax amounts and reported "a difference of over $8,000 per year". `numbers_not_given` now lists `8,000`, because that number is correct arithmetic but is not one of the numbers our code gave it. The instruction mattered: without it, the model computes its own numbers, and our code has no way to tell a right one from a wrong one except by checking it against the facts, as `numbers_not_given` does here.
+    """)
+    return
+
+
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
@@ -761,6 +867,7 @@ def _():
         ("A family home in Quincy, 750 thousand.", 750_000, "Norfolk"),
         ("We are moving to Pittsfield and can spend $350,000.", 350_000, "Berkshire"),
         ("Wellesley, a house with a yard, about $1,200,000.", 1_200_000, "Norfolk"),
+        ("We toured a place in Chatham over the weekend, could do 600 flat.", 600_000, "Barnstable"),
     ]
     len(TEST_SENTENCES)
     return (TEST_SENTENCES,)
@@ -820,6 +927,16 @@ def _(mo):
     2. In a markdown cell, write the count, the cost of one request, and what that cost would be if 1,000 people used your product once a day for a month.
 
     **Going further.** Write a second version of `INSTRUCTIONS`, such as one that gives an example sentence and its JSON. Run the same 10 sentences with each version and compare the count and the cost.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    **D · 1 and 2.** I added `("We toured a place in Chatham over the weekend, could do 600 flat.", 600_000, "Barnstable")`. I expected the model to misread "600 flat" as a literal $600 instead of $600,000, since there is no "thousand" or "k" in the sentence, and that is what happened: it answered `{'price': 600, 'county': 'Barnstable'}`, right county, wrong price. The full test is now 10 of 11 right.
+
+    Running the 11 sentences used 1,034 input tokens and 183 output tokens, for a total of $0.00106 at the class key's highest price. That is $0.0000963 per request. For 1,000 people using the product once a day for a month (30 days), that is 1,000 × 30 = 30,000 requests, so about 30,000 × $0.0000963 ≈ **$2.89** for the month.
     """)
     return
 
