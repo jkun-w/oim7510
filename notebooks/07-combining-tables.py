@@ -157,7 +157,6 @@ def _(ask, northwind_database):
     GROUP BY MONTH(o.OrderDate)
     ORDER BY month;
     """)
-
     return
 
 
@@ -265,7 +264,6 @@ def _(ask, towns_database):
         ORDER BY population_share DESC
         LIMIT 5
     """)
-
     return
 
 
@@ -338,6 +336,70 @@ def _(mo):
     *Check yourself: four territories, Columbia, Bentonville, Dallas and Austin.*
 
     **Going further.** List the employees with the number of territories each covers, and check that the counts add up to the rows of `employee_territories`. Then find the same four territories with `WHERE NOT EXISTS (...)`.
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT t.TerritoryID, t.TerritoryDescription
+        FROM territories AS t
+        LEFT JOIN employee_territories AS et
+            ON et.TerritoryID = t.TerritoryID
+        WHERE et.TerritoryID IS NULL
+        ORDER BY t.TerritoryDescription
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT e.EmployeeID, e.LastName, count(et.TerritoryID) AS territory_count
+        FROM employees AS e
+        LEFT JOIN employee_territories AS et
+            ON et.EmployeeID = e.EmployeeID
+        GROUP BY e.EmployeeID, e.LastName
+        ORDER BY territory_count DESC
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT sum(territory_count) AS total_covered
+        FROM (
+            SELECT count(et.TerritoryID) AS territory_count
+            FROM employees AS e
+            LEFT JOIN employee_territories AS et
+                ON et.EmployeeID = e.EmployeeID
+            GROUP BY e.EmployeeID
+        )
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    the same four territories with WHERE NOT EXISTS (...).
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT t.TerritoryID, t.TerritoryDescription
+        FROM territories AS t
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM employee_territories AS et
+            WHERE et.TerritoryID = t.TerritoryID
+        )
+        ORDER BY t.TerritoryDescription
     """)
     return
 
@@ -443,6 +505,44 @@ def _(mo):
     return
 
 
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT ShipCountry, round(sum(Freight), 2) AS total_freight
+        FROM orders
+        GROUP BY ShipCountry
+        ORDER BY total_freight DESC
+    """)
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    Joining `orders` to `order_details` would multiply each order's freight by its number of
+    lines, inflating the totals. Because `ShipCountry` and `Freight` are both columns of
+    `orders`, grouping `orders` alone gives the correct, unduplicated total — the same
+    total that `orders` alone adds up to (4,047,470.50).
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT o.OrderID, o.Freight, line_counts.line_count
+        FROM orders AS o
+        JOIN (
+            SELECT OrderID, count(*) AS line_count
+            FROM order_details
+            GROUP BY OrderID
+        ) AS line_counts
+            ON line_counts.OrderID = o.OrderID
+        ORDER BY o.OrderID
+    """)
+    return
+
+
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
@@ -459,6 +559,86 @@ def _(mo):
     *Check yourself: Beverages first, with about 13,375,939, and all eight, added before rounding, give 63,856,337.63.*
 
     **Going further.** Compute revenue by category for each year, and find the category that grew the most.
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT
+            c.CategoryName,
+            ROUND(SUM(od.UnitPrice * od.Quantity * (1 - od.Discount)), 2) AS revenue
+        FROM orders AS o
+        JOIN order_details AS od ON od.OrderID = o.OrderID
+        JOIN products AS p ON p.ProductID = od.ProductID
+        JOIN categories AS c ON c.CategoryID = p.CategoryID
+        WHERE o.ShipCountry = 'USA'
+        GROUP BY c.CategoryName
+        ORDER BY revenue DESC
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT ROUND(SUM(od.UnitPrice * od.Quantity * (1 - od.Discount)), 2) AS usa_revenue
+        FROM orders AS o
+        JOIN order_details AS od ON od.OrderID = o.OrderID
+        WHERE o.ShipCountry = 'USA'
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        SELECT
+            c.CategoryName,
+            YEAR(o.OrderDate) AS year,
+            ROUND(SUM(od.UnitPrice * od.Quantity * (1 - od.Discount)), 2) AS revenue
+        FROM orders AS o
+        JOIN order_details AS od ON od.OrderID = o.OrderID
+        JOIN products AS p ON p.ProductID = od.ProductID
+        JOIN categories AS c ON c.CategoryID = p.CategoryID
+        GROUP BY c.CategoryName, YEAR(o.OrderDate)
+        ORDER BY c.CategoryName, year
+    """)
+    return
+
+
+@app.cell
+def _(ask, northwind_database):
+    ask(northwind_database, """
+        WITH by_year AS (
+            SELECT
+                c.CategoryName,
+                YEAR(o.OrderDate) AS year,
+                SUM(od.UnitPrice * od.Quantity * (1 - od.Discount)) AS revenue
+            FROM orders AS o
+            JOIN order_details AS od ON od.OrderID = o.OrderID
+            JOIN products AS p ON p.ProductID = od.ProductID
+            JOIN categories AS c ON c.CategoryID = p.CategoryID
+            GROUP BY c.CategoryName, YEAR(o.OrderDate)
+        ),
+        bounds AS (
+            SELECT CategoryName, MIN(year) AS first_year, MAX(year) AS last_year
+            FROM by_year
+            GROUP BY CategoryName
+        )
+        SELECT
+            b.CategoryName,
+            first.revenue AS first_year_revenue,
+            last.revenue AS last_year_revenue,
+            ROUND(last.revenue - first.revenue, 2) AS growth
+        FROM bounds AS b
+        JOIN by_year AS first
+            ON first.CategoryName = b.CategoryName AND first.year = b.first_year
+        JOIN by_year AS last
+            ON last.CategoryName = b.CategoryName AND last.year = b.last_year
+        ORDER BY growth DESC
+        LIMIT 1
     """)
     return
 
@@ -508,7 +688,7 @@ def _(mo, os, pl):
             return pl.DataFrame(_cursor.fetchall(), schema=_columns, orient="row")
 
     ask_server("SELECT TOP 5 SalesOrderID, OrderDate, Freight FROM Sales.SalesOrderHeader ORDER BY SalesOrderID")
-    return
+    return (ask_server,)
 
 
 @app.cell(hide_code=True)
@@ -531,6 +711,90 @@ def _(mo):
     3. Find the customers in `Sales.Customer` who never placed an order, and the products in `Production.Product` that never sold. *Check yourself: 701 customers and 238 products.*
 
     **Going further.** Answer one question of your own about AdventureWorks that needs three tables, and check it against a total you can get from one of them.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    1. Row counts before and after the join
+    """)
+    return
+
+
+@app.cell
+def _(ask_server):
+    ask_server("""
+        SELECT
+            (SELECT COUNT(*) FROM Sales.SalesOrderHeader) AS header_rows,
+            (SELECT COUNT(*) FROM Sales.SalesOrderDetail) AS detail_rows,
+            (SELECT COUNT(*)
+             FROM Sales.SalesOrderHeader AS h
+             JOIN Sales.SalesOrderDetail AS d ON d.SalesOrderID = h.SalesOrderID) AS joined_rows
+    """)
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    Each row of `Sales.SalesOrderDetail` has exactly one matching row in
+    `Sales.SalesOrderHeader` — every detail belongs to exactly one order, and every order
+    referenced by a detail exists in the header table. `SalesOrderHeader` is the "one" side
+    of a one-to-many relationship, so joining it onto `SalesOrderDetail` only adds columns
+    to each detail row; it never adds or removes rows. The join therefore has exactly as
+    many rows as `SalesOrderDetail`.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    2. Freight before and after the join
+    """)
+    return
+
+
+@app.cell
+def _(ask_server):
+    ask_server("""
+        SELECT
+            (SELECT SUM(Freight) FROM Sales.SalesOrderHeader) AS freight,
+            (SELECT SUM(h.Freight)
+             FROM Sales.SalesOrderHeader AS h
+             JOIN Sales.SalesOrderDetail AS d ON d.SalesOrderID = h.SalesOrderID) AS freight_after_join
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    3. Customers who never ordered, products never sold
+    """)
+    return
+
+
+@app.cell
+def _(ask_server):
+    ask_server("""
+        SELECT COUNT(*) AS customers_without_orders
+        FROM Sales.Customer AS c
+        LEFT JOIN Sales.SalesOrderHeader AS h ON h.CustomerID = c.CustomerID
+        WHERE h.SalesOrderID IS NULL
+    """)
+    return
+
+
+@app.cell
+def _(ask_server):
+    ask_server("""
+        SELECT COUNT(*) AS products_never_sold
+        FROM Production.Product AS p
+        LEFT JOIN Sales.SalesOrderDetail AS d ON d.ProductID = p.ProductID
+        WHERE d.SalesOrderDetailID IS NULL
     """)
     return
 
